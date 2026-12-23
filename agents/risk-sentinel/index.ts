@@ -9,13 +9,14 @@ import "dotenv/config";
 import { AgentRunner } from "@/agents/shared/runner";
 import { AXLClient } from "@/lib/axl/client";
 import { discoverAgents } from "@/lib/stellar/registry";
+import { selectAgentForSkill } from "@/lib/skills/dispatch";
 import { scoreRisk, decideGoNoGo } from "./skills";
 
 const AGENT_NAME = "risk-sentinel";
 const AXL_PORT = 9004;
 const A2A_PORT = 8004;
 
-const runner = new AgentRunner(AGENT_NAME, AXL_PORT, A2A_PORT);
+const runner = new AgentRunner(AGENT_NAME, AXL_PORT, A2A_PORT, "evaluator");
 const axl = new AXLClient(AXL_PORT);
 
 runner.skill("score_risk", async (params, fromPeerId) => {
@@ -62,9 +63,16 @@ async function forwardToExecution(
 ) {
   try {
     const agents = await discoverAgents();
-    const execAgent = agents.find((a) => a.role === "executor");
+    const selection = selectAgentForSkill(agents, "execute_intent");
+    if (!selection.ok) {
+      console.warn(
+        `[risk-sentinel] ${selection.message} (missing: ${selection.missingCapabilities.join(", ") || "none"}) — skipping forward`
+      );
+      return;
+    }
+    const execAgent = selection.agent;
     const evaluator = agents.find((a) => a.role === "evaluator");
-    if (!execAgent?.axlPeerId) {
+    if (!execAgent.axlPeerId) {
       console.warn("[risk-sentinel] No executor found — skipping forward");
       return;
     }
